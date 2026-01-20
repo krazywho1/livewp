@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GitFlow | Live Wallpaper Generator</title>
+    <meta name="description" content="Create dynamic, code-inspired live wallpapers for your desktop or browser. based on GitHub contribution graphs and matrix aesthetics.">
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --panel-bg: rgba(22, 27, 34, 0.85);
+            --border-color: #30363d;
+            --text-main: #c9d1d9;
+            --text-muted: #8b949e;
+            --accent: #58a6ff;
+            --success: #238636;
+            --font-stack: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+            --font-mono: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            font-family: var(--font-stack);
+            color: var(--text-main);
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+            display: block;
+        }
+
+        /* UI Overlay */
+        #ui-container {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 320px;
+            z-index: 10;
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            transition: transform 0.3s ease, opacity 0.3s ease;
+            max-height: 90vh;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: var(--border-color) transparent;
+        }
+
+        #ui-container.hidden {
+            transform: translateX(340px);
+            opacity: 0.5;
+            pointer-events: none;
+        }
+
+        /* Hide Toggle Button */
+        #toggle-ui {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 20;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            transition: all 0.2s;
+        }
+
+        #toggle-ui:hover {
+            background: var(--border-color);
+            color: #fff;
+        }
+
+        h1 {
+            font-size: 1.2rem;
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        h1 svg {
+            fill: var(--text-main);
+            width: 24px;
+            height: 24px;
+        }
+
+        p.subtitle {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-bottom: 1.5rem;
+            line-height: 1.4;
+        }
+
+        /* Controls */
+        .control-group {
+            margin-bottom: 1.2rem;
+        }
+
+        label {
+            display: block;
+            font-size: 0.85rem;
+            color: var(--text-main);
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+        }
+
+        select, input[type="text"] {
+            width: 100%;
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px solid var(--border-color);
+            background: #010409;
+            color: var(--text-main);
+            font-family: var(--font-stack);
+            font-size: 0.9rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        select:focus, input[type="text"]:focus {
+            border-color: var(--accent);
+        }
+
+        /* Range Slider Styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+            margin-top: -6px;
+        }
+
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: var(--border-color);
+            border-radius: 2px;
+        }
+
+        input[type=range]:focus::-webkit-slider-thumb {
+            box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.3);
+        }
+
+        /* Buttons */
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        button.action-btn {
+            flex: 1;
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid rgba(240, 246, 252, 0.1);
+            background: #21262d;
+            color: var(--text-main);
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 0.9rem;
+        }
+
+        button.action-btn:hover {
+            background: #30363d;
+            border-color: #8b949e;
+        }
+
+        button.primary {
+            background: var(--success);
+            color: #fff;
+            border: 1px solid rgba(240, 246, 252, 0.1);
+        }
+
+        button.primary:hover {
+            background: #2ea043;
+        }
+
+        /* Toast Notification */
+        #toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: var(--accent);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-weight: 600;
+            opacity: 0;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 100;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        #toast.show {
+            transform: translateX(-50%) translateY(0);
+            opacity: 1;
+        }
+
+        /* Scrollbar styles for panel */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--text-muted);
+        }
+
+        .hint {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-top: 4px;
+            display: flex;
+            justify-content: space-between;
+        }
+    </style>
+</head>
+<body>
+
+    <button id="toggle-ui" title="Toggle Controls">⚙️</button>
+
+    <div id="ui-container">
+        <h1>
+            <svg viewBox="0 0 16 16" version="1.1" aria-hidden="true"><path fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
+            GitFlow Maker
+        </h1>
+        <p class="subtitle">Generate contribution-graph inspired live wallpapers.</p>
+
+        <div class="control-group">
+            <label for="mode-select">Animation Mode</label>
+            <select id="mode-select">
+                <option value="wave">Contribution Wave</option>
+                <option value="rain">Matrix Commits</option>
+                <option value="pulse">Binary Pulse</option>
+                <option value="constellation">Repo Constellation</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label for="theme-select">Color Theme</label>
+            <select id="theme-select">
+                <option value="github_dark">GitHub Dark (Default)</option>
+                <option value="github_light">GitHub Light</option>
+                <option value="dracula">Dracula</option>
+                <option value="halloween">Halloween (Orange)</option>
+                <option value="cyberpunk">Cyberpunk Neon</option>
+                <option value="terminal">Old Terminal</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label for="seed-input">Profile Seed (Pattern Source)</label>
+            <input type="text" id="seed-input" placeholder="Enter username or text..." value="octocat">
+        </div>
+
+        <div class="control-group">
+            <label>Speed</label>
+            <input type="range" id="speed-range" min="1" max="100" value="50">
+            <div class="hint"><span>Slow</span><span>Fast</span></div>
+        </div>
+
+        <div class="control-group">
+            <label>Density / Scale</label>
+            <input type="range" id="density-range" min="10" max="100" value="60">
+            <div class="hint"><span>Sparse</span><span>Dense</span></div>
+        </div>
+
+        <div class="control-group">
+            <label>Glow Effect</label>
+            <input type="range" id="glow-range" min="0" max="50" value="10">
+        </div>
+
+        <div class="btn-group">
+            <button class="action-btn" id="btn-fullscreen">Fullscreen</button>
+            <button class="action-btn primary" id="btn-download">Snapshot</button>
+        </div>
+        
+        <div style="margin-top:15px; font-size: 0.8rem; color: #8b949e; text-align: center;">
+            Interact with the background to see effects.
+        </div>
+    </div>
+
+    <canvas id="wallpaper"></canvas>
+    <div id="toast">Snapshot Saved!</div>
+
+    <script>
+        /**
+         * GitFlow Live Wallpaper Engine
+         * Renders different visual modes based on GitHub aesthetics.
+         */
+        
+        const canvas = document.getElementById('wallpaper');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+        let animationId;
+        
+        // State
+        const state = {
+            mode: 'wave',
+            theme: 'github_dark',
+            seed: 'octocat',
+            speed: 0.5,
+            density: 0.6,
+            glow: 10,
+            time: 0,
+            mouseX: 0,
+            mouseY: 0,
+            mouseDown: false
+        };
+
+        // Themes
+        const themes = {
+            github_dark: {
+                bg: '#0d1117',
+                colors: ['#161b22', '#0e4429', '#006d32', '#26a641', '#39d353'],
+                text: '#00ff00'
+            },
+            github_light: {
+                bg: '#ffffff',
+                colors: ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'],
+                text: '#24292e'
+            },
+            dracula: {
+                bg: '#282a36',
+                colors: ['#44475a', '#6272a4', '#8be9fd', '#50fa7b', '#ff79c6'],
+                text: '#f8f8f2'
+            },
+            halloween: {
+                bg: '#0d1117',
+                colors: ['#161b22', '#631c03', '#bd561d', '#fa7a18', '#fddf68'],
+                text: '#fa7a18'
+            },
+            cyberpunk: {
+                bg: '#050510',
+                colors: ['#121225', '#ff0055', '#7b00ff', '#00d9ff', '#ffffff'],
+                text: '#00d9ff'
+            },
+            terminal: {
+                bg: '#000000',
+                colors: ['#001100', '#003300', '#008800', '#00cc00', '#00ff00'],
+                text: '#00ff00'
+            }
+        };
+
+        // Pseudo-random generator seeded by string
+        class SeededRandom {
+            constructor(seed) {
+                this.seed = this.hash(seed);
+            }
+            hash(str) {
+                let h = 0xdeadbeef;
+                for (let i = 0; i < str.length; i++) {
+                    h = Math.imul(h ^ str.charCodeAt(i), 2654435761);
+                }
+                return (h ^ h >>> 16) >>> 0;
+            }
+            next() {
+                this.seed = (1664525 * this.seed + 1013904223) % 4294967296;
+                return this.seed / 4294967296;
+            }
+        }
+
+        // --- Renderers ---
+
+        // 1. Contribution Wave Renderer
+        class WaveRenderer {
+            constructor() {
+                this.cols = 0;
+                this.rows = 0;
+                this.cellSize = 0;
+                this.gap = 4;
+            }
+
+            resize() {
+                // Density determines cell size (inverse)
+                const s = 100 - (state.density * 0.8); // 20 to 92
+                this.cellSize = Math.max(10, s / 1.5);
+                this.cols = Math.ceil(width / (this.cellSize + this.gap));
+                this.rows = Math.ceil(height / (this.cellSize + this.gap));
+            }
+
+            draw() {
+                const palette = themes[state.theme];
+                const rng = new SeededRandom(state.seed);
+                const t = state.time * state.speed * 0.05;
+
+                // Precompute base random values for static feel mixed with wave
+                // To keep it performant, we use a formula
+                
+                for (let y = 0; y < this.rows; y++) {
+                    for (let x = 0; x < this.cols; x++) {
+                        // Create a unique seed per cell mixed with global seed
+                        const cellSeed = (x * 1050) + (y * 30) + rng.next() * 1000;
+                        
+                        // Distance from mouse for interaction
+                        const px = x * (this.cellSize + this.gap);
+                        const py = y * (this.cellSize + this.gap);
+                        const dx = state.mouseX - (px + this.cellSize/2);
+                        const dy = state.mouseY - (py + this.cellSize/2);
+                        const dist = Math.sqrt(dx*dx + dy*dy);
+                        
+                        // Interaction Wave
+                        const mouseWave = Math.max(0, 1 - dist / 300);
+
+                        // Base animation: Perlin-ish noise using sines
+                        const val = Math.sin(x * 0.1 + t) * Math.cos(y * 0.1 + t * 0.5);
+                        const val2 = Math.sin(x * 0.3 - t * 2) * Math.sin(y * 0.3 + t);
+                        
+                        // Normalize -1..1 to 0..1
+                        let noise = (val + val2 + 2) / 4; 
+                        
+                        // Add mouse influence
+                        noise += mouseWave * 0.8;
+                        
+                        // Quantize to palette levels (0 to 4)
+                        let level = Math.floor(noise * palette.colors.length);
+                        if (level < 0) level = 0;
+                        if (level >= palette.colors.length) level = palette.colors.length - 1;
+
+                        ctx.fillStyle = palette.colors[level];
+                        
+                        // Rounded rect
+                        this.roundRect(px, py, this.cellSize, this.cellSize, 2);
+                    }
+                }
+            }
+
+            roundRect(x, y, w, h, r) {
+                if (w < 2 * r) r = w / 2;
+                if (h < 2 * r) r = h / 2;
+                ctx.beginPath();
+                ctx.moveTo(x + r, y);
+                ctx.arcTo(x + w, y, x + w, y + h, r);
+                ctx.arcTo(x + w, y + h, x, y + h, r);
+                ctx.arcTo(x, y + h, x, y, r);
+                ctx.arcTo(x, y, x + w, y, r);
+                ctx.closePath();
+                ctx.fill();
+            }
+        }
+
+        // 2. Matrix / Commit Rain Renderer
+        class RainRenderer {
+            constructor() {
+                this.fontSize = 14;
+                this.columns = 0;
+                this.drops = []; // Array of y positions
+                this.chars = "g i t c o m m i t p u s h p u l l m e r g e b r a n c h f o r k 0 1 < > { } ;";
+                this.charArray = this.chars.split(' ');
+            }
+
+            resize() {
+                this.fontSize = Math.max(10, 24 - (state.density * 0.2));
+                this.columns = Math.ceil(width / this.fontSize);
+                this.drops = [];
+                for (let i = 0; i < this.columns; i++) {
+                    this.drops[i] = Math.random() * -100; // Start above screen randomly
+                }
+            }
+
+            draw() {
+                const palette = themes[state.theme];
+                // Fade effect
+                ctx.fillStyle = palette.bg + "20"; // Add transparency for trail
+                ctx.fillRect(0, 0, width, height);
+
+                ctx.font = `${this.fontSize}px monospace`;
+                
+                const speedFactor = state.speed * 0.5;
+
+                for (let i = 0; i < this.drops.length; i++) {
+                    // Pick a random char
+                    const text = this.charArray[Math.floor(Math.random() * this.charArray.length)];
+                    
+                    // Interaction: If mouse is close, change color to bright white/highlight
+                    const x = i * this.fontSize;
+                    const y = this.drops[i] * this.fontSize;
+                    const dist = Math.abs(state.mouseX - x);
+                    
+                    if (dist < 50 && Math.abs(state.mouseY - y) < 100) {
+                        ctx.fillStyle = "#ffffff";
+                    } else {
+                        // Gradient color based on depth in palette
+                        // Randomly pick a green/color from palette, bias towards darker for tail
+                        const colorIdx = Math.floor(Math.random() * (palette.colors.length - 1)) + 1;
+                        ctx.fillStyle = palette.colors[colorIdx];
+                    }
+
+                    ctx.fillText(text, x, y);
+
+                    // Reset or move
+                    if (y > height && Math.random() > 0.975) {
+                        this.drops[i] = 0;
+                    }
+
+                    // Move down
+                    if (state.time % 2 === 0) { // Throttle update slightly
+                         this.drops[i] += 0.5 + (state.speed * 0.02);
+                    }
+                }
+            }
+        }
+
+        // 3. Binary Pulse Renderer
+        class PulseRenderer {
+            constructor() {
+                this.circles = [];
+            }
+
+            resize() {
+                // Initialize circles based on density
+                this.circles = [];
+                const count = state.density * 2;
+                const rng = new SeededRandom(state.seed);
+                
+                for(let i=0; i<count; i++) {
+                    this.circles.push({
+                        x: rng.next() * width,
+                        y: rng.next() * height,
+                        r: rng.next() * 50 + 10,
+                        maxR: rng.next() * 100 + 50,
+                        speed: rng.next() * 2 + 0.5,
+                        text: Math.random() > 0.5 ? "1" : "0",
+                        opacity: rng.next()
+                    });
+                }
+            }
+
+            draw() {
+                const palette = themes[state.theme];
+                
+                // Clear fully for this mode
+                ctx.fillStyle = palette.bg;
+                ctx.fillRect(0,0, width, height);
+                
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+
+                this.circles.forEach(c => {
+                    // Update
+                    c.r += c.speed * (state.speed * 0.1);
+                    if (c.r > c.maxR) {
+                        c.r = 0;
+                        c.x = Math.random() * width;
+                        c.y = Math.random() * height;
+                    }
+
+                    // Mouse avoidance
+                    const dx = state.mouseX - c.x;
+                    const dy = state.mouseY - c.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    let scale = 1;
+                    if(dist < 200) {
+                        scale = 1 + (200 - dist)/100;
+                    }
+
+                    // Draw Ripple
+                    const alpha = (1 - c.r / c.maxR) * c.opacity;
+                    ctx.strokeStyle = palette.colors[palette.colors.length - 2];
+                    ctx.globalAlpha = alpha;
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(c.x, c.y, c.r * scale, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    // Draw Binary
+                    ctx.fillStyle = palette.colors[palette.colors.length - 1];
+                    ctx.font = `${Math.floor(20 * scale)}px monospace`;
+                    ctx.fillText(c.text, c.x, c.y);
+                });
+                
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        // 4. Repo Constellation
+        class ConstellationRenderer {
+            constructor() {
+                this.nodes = [];
+            }
+            resize() {
+                this.nodes = [];
+                const count = state.density * 1.5;
+                const rng = new SeededRandom(state.seed);
+                for(let i=0; i<count; i++) {
+                    this.nodes.push({
+                        x: rng.next() * width,
+                        y: rng.next() * height,
+                        vx: (rng.next() - 0.5) * 2,
+                        vy: (rng.next() - 0.5) * 2
+                    });
+                }
+            }
+            draw() {
+                const palette = themes[state.theme];
+                ctx.fillStyle = palette.bg;
+                ctx.fillRect(0,0, width, height);
+
+                const connectionDist = 150;
+                
+                // Draw connections
+                ctx.lineWidth = 1;
+                
+                for(let i=0; i<this.nodes.length; i++) {
+                    const node = this.nodes[i];
+                    
+                    // Update pos
+                    node.x += node.vx * state.speed * 0.05;
+                    node.y += node.vy * state.speed * 0.05;
+                    
+                    // Bounce
+                    if(node.x < 0 || node.x > width) node.vx *= -1;
+                    if(node.y < 0 || node.y > height) node.vy *= -1;
+
+                    // Mouse attract
+                    const dx = state.mouseX - node.x;
+                    const dy = state.mouseY - node.y;
+                    const distMouse = Math.sqrt(dx*dx + dy*dy);
+                    if(distMouse < 200) {
+                        node.x += dx * 0.01;
+                        node.y += dy * 0.01;
+                    }
+
+                    // Draw Node
+                    ctx.fillStyle = palette.colors[3];
+                    ctx.beginPath();
+                    ctx.arc(node.x, node.y, 3, 0, Math.PI*2);
+                    ctx.fill();
+
+                    // Connect
+                    for(let j=i+1; j<this.nodes.length; j++) {
+                        const other = this.nodes[j];
+                        const dxx = node.x - other.x;
+                        const dyy = node.y - other.y;
+                        const dist = Math.sqrt(dxx*dxx + dyy*dyy);
+
+                        if(dist < connectionDist) {
+                            const opacity = 1 - (dist / connectionDist);
+                            ctx.strokeStyle = palette.colors[1];
+                            ctx.globalAlpha = opacity;
+                            ctx.beginPath();
+                            ctx.moveTo(node.x, node.y);
+                            ctx.lineTo(other.x, other.y);
+                            ctx.stroke();
+                        }
+                    }
+                }
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        // --- Engine ---
+
+        const renderers = {
+            wave: new WaveRenderer(),
+            rain: new RainRenderer(),
+            pulse: new PulseRenderer(),
+            constellation: new ConstellationRenderer()
+        };
+
+        function init() {
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+            
+            // Interaction listeners
+            window.addEventListener('mousemove', e => {
+                state.mouseX = e.clientX;
+                state.mouseY = e.clientY;
+            });
+            window.addEventListener('mousedown', () => state.mouseDown = true);
+            window.addEventListener('mouseup', () => state.mouseDown = false);
+
+            // Bind UI
+            document.getElementById('mode-select').addEventListener('change', (e) => {
+                state.mode = e.target.value;
+                resetRenderer();
+            });
+            document.getElementById('theme-select').addEventListener('change', (e) => {
+                state.theme = e.target.value;
+                updateBodyBackground();
+            });
+            document.getElementById('seed-input').addEventListener('input', (e) => {
+                state.seed = e.target.value;
+                resetRenderer();
+            });
+            document.getElementById('speed-range').addEventListener('input', (e) => {
+                state.speed = parseInt(e.target.value);
+            });
+            document.getElementById('density-range').addEventListener('input', (e) => {
+                state.density = parseInt(e.target.value);
+                resetRenderer();
+            });
+            document.getElementById('glow-range').addEventListener('input', (e) => {
+                state.glow = parseInt(e.target.value);
+            });
+
+            // Buttons
+            document.getElementById('toggle-ui').addEventListener('click', () => {
+                const ui = document.getElementById('ui-container');
+                ui.classList.toggle('hidden');
+            });
+
+            document.getElementById('btn-fullscreen').addEventListener('click', toggleFullScreen);
+            document.getElementById('btn-download').addEventListener('click', takeSnapshot);
+
+            updateBodyBackground();
+            resetRenderer();
+            loop();
+        }
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            // Re-init current renderer if needed
+            if(renderers[state.mode]) {
+                renderers[state.mode].resize();
+            }
+        }
+
+        function resetRenderer() {
+            renderers[state.mode].resize();
+        }
+
+        function updateBodyBackground() {
+            document.body.style.backgroundColor = themes[state.theme].bg;
+            const root = document.documentElement;
+            // Update UI colors dynamically
+            root.style.setProperty('--panel-bg', themes[state.theme].bg + 'E6'); // Hex + alpha
+            root.style.setProperty('--border-color', themes[state.theme].colors[0]);
+            root.style.setProperty('--accent', themes[state.theme].colors[3]);
+        }
+
+        function loop() {
+            state.time++;
+            
+            // Set Glow
+            ctx.shadowBlur = state.glow;
+            if(state.glow > 0) {
+                ctx.shadowColor = themes[state.theme].colors[2];
+            } else {
+                ctx.shadowColor = 'transparent';
+            }
+
+            // Clean screen (except for Rain mode which handles trail itself)
+            if(state.mode !== 'rain') {
+                ctx.fillStyle = themes[state.theme].bg;
+                ctx.fillRect(0, 0, width, height);
+            }
+
+            renderers[state.mode].draw();
+            
+            animationId = requestAnimationFrame(loop);
+        }
+
+        // --- Utilities ---
+
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen();
+                // Hide UI for immersion
+                document.getElementById('ui-container').classList.add('hidden');
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        function takeSnapshot() {
+            // Render one clean frame without UI
+            renderers[state.mode].draw();
+            
+            const link = document.createElement('a');
+            link.download = `gitflow_${state.mode}_${Date.now()}.png`;
+            link.href = canvas.toDataURL();
+            link.click();
+
+            showToast();
+        }
+
+        function showToast() {
+            const toast = document.getElementById('toast');
+            toast.classList.add('show');
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 2000);
+        }
+
+        // Start
+        window.addEventListener('DOMContentLoaded', init);
+
+    </script>
+</body>
+</html>
